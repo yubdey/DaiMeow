@@ -331,7 +331,6 @@ body {
   flex-direction: column;
   border: 1px solid rgba(23, 42, 64, 0.04);
   box-shadow: var(--shadow-xs);
-  cursor: pointer;
   user-select: none;
   transition: transform 0.22s ease, box-shadow 0.22s ease;
   overflow: hidden;
@@ -641,9 +640,44 @@ select.input {
 /* ========================================
    模型选择列表
    ======================================== */
-.model-empty {
-  padding: var(--sp-4); text-align: center;
-  color: var(--text-tertiary); font-size: var(--fs-base);
+.model-header-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+}
+
+.model-catalog-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.model-catalog-ver {
+  font-size: var(--fs-xs);
+  color: var(--text-tertiary);
+}
+
+.btn-link-refresh {
+  border: 1px solid var(--border-strong);
+  background: var(--bg-card);
+  color: var(--text-secondary);
+  font-size: var(--fs-xs);
+  padding: 2px 9px;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
+}
+
+.btn-link-refresh:hover:not(:disabled) {
+  border-color: var(--accent);
+  color: var(--accent-strong);
+  background: var(--bg-subtle);
+}
+
+.btn-link-refresh:disabled {
+  opacity: 0.6;
+  cursor: default;
 }
 
 .model-list {
@@ -1037,10 +1071,42 @@ select.input {
   border-bottom-left-radius: var(--radius-xs);
 }
 
+.history-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
 .history-msg .time {
   font-size: var(--fs-xs); color: var(--text-tertiary);
-  margin-bottom: 5px;
   font-variant-numeric: tabular-nums;
+}
+
+.scene-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 6px;
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.scene-badge.scene-work {
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+}
+
+.scene-badge.scene-fun {
+  background: rgba(245, 158, 11, 0.14);
+  color: #D97706;
+}
+
+.scene-badge.scene-other {
+  background: #EEF3F8;
+  color: var(--text-secondary);
 }
 
 .history-img {

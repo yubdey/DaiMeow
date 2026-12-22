@@ -160,6 +160,8 @@ class GamepadPoller {
       });
     } catch (err) {
       console.error('[GamepadPoller] Failed to start:', err.message);
+      this.running = false;
+      this.proc = null;
     }
   }
 

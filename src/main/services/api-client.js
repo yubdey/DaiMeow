@@ -68,11 +68,12 @@ function createRequestSignal(externalSignal) {
 }
 
 class ApiClient {
-  constructor(configStore, chatManager, statsTracker, personalityManager) {
+  constructor(configStore, chatManager, statsTracker, personalityManager, modelCatalog = null) {
     this.configStore = configStore;
     this.chatManager = chatManager;
     this.statsTracker = statsTracker;
     this.personalityManager = personalityManager;
+    this.modelCatalog = modelCatalog;
   }
 
   getSystemPrompt() {
@@ -121,24 +122,39 @@ class ApiClient {
    * 能确认字段的服务商下发；未知服务商返回 null（宁可多思考，也不要请求失败）。
    * 依据（官方文档）：
    *  - 火山方舟：thinking.type=disabled。doubao-seed 系列**默认就是 enabled**，必须显式关
-   *  - 智谱：thinking.type=disabled；但 GLM-5.3 / 5.3-Flash 官方明确「不再支持关闭思考，
-   *    传 disabled 会报错」，这两个模型跳过（请求侧另有 400 兜底）
-   *  - Moonshot / DeepSeek：thinking.type=disabled
+   *  - 智谱：thinking.type=disabled；但 GLM-5.3 / 5.4 系列官方不支持关闭思考，跳过避免 400
+   *  - Moonshot：早期模型用 thinking.type=disabled；Kimi K3 / K3.1 系列不支持关闭思考，跳过
+   *  - DeepSeek / 小米 MiMo：thinking.type=disabled
    *  - 硅基流动：enable_thinking=false
-   *  - 阿里云百炼：qwen3-vl-plus/flash 官方说明默认即关闭思考，带 thinking 后缀的关不掉，
-   *    给普通 instruct 模型传 enable_thinking 又有被拒风险 → 不下发
-   *  - 自定义 / 其他 / 小米 MiMo：参数未知 → 不下发
+   *  - 阿里云百炼：Qwen3.7 / 3.8 原生多模态默认开思考，用 enable_thinking=false 关闭；
+   *    qwen3-vl-plus/flash 默认即关闭思考，不下发
+   *  - 自定义 / 其他：参数未知 → 不下发
    */
-  static buildThinkingParams(endpoint, model) {
+  static buildThinkingParams(endpoint, model, modelCatalog = null, provider = null) {
+    // 优先采用模型目录（含远程热更 models.json）中声明的 thinking 策略，
+    // 方便后续新模型通过只改远程 JSON 适配思考参数，无需发版改代码。
+    if (modelCatalog && typeof modelCatalog.resolveThinkingParams === 'function') {
+      const catalogOverride = modelCatalog.resolveThinkingParams(endpoint, model, provider);
+      if (catalogOverride !== undefined) return catalogOverride;
+    }
+
     const url = String(endpoint || '');
     const id = String(model || '');
     if (url.includes('ark.cn-beijing.volces.com')) return { thinking: { type: 'disabled' } };
     if (url.includes('open.bigmodel.cn')) {
-      if (/glm-5\.3/i.test(id)) return null;   // 官方：该系列传 disabled 会报错
+      if (/glm-5\.[34]/i.test(id)) return null;   // 官方：该系列传 disabled 会报错
       return { thinking: { type: 'disabled' } };
     }
-    if (url.includes('api.moonshot.cn') || url.includes('api.deepseek.com')) {
+    if (url.includes('api.moonshot.cn')) {
+      if (/^kimi-k3/i.test(id)) return null;      // 官方：Kimi K3 / K3.1 系列不支持关闭思考
       return { thinking: { type: 'disabled' } };
+    }
+    if (url.includes('api.deepseek.com') || url.includes('xiaomimimo.com')) {
+      return { thinking: { type: 'disabled' } };
+    }
+    if (url.includes('dashscope.aliyuncs.com')) {
+      if (/^qwen3\.[5-9]/i.test(id)) return { enable_thinking: false };
+      return null;
     }
     if (url.includes('api.siliconflow.cn')) return { enable_thinking: false };
     return null;
@@ -156,15 +172,39 @@ class ApiClient {
   async sendScreenshot(base64Image, options = {}) {
     const signal = options.signal;
     const classifyScene = options.classifyScene !== false;
+    const retryDelayMs = Number.isFinite(options.retryDelayMs) && options.retryDelayMs >= 0
+      ? options.retryDelayMs
+      : 3000;
     const config = this.configStore.getAll();
 
     // 用户停止后不要继续创建消息或发起新请求。
     if (signal?.aborted) throw createAbortError();
 
-    // 按当前供应商解析 API Key（优先 apiKeys[provider]，旧单 key 兜底）
-    const apiKey = config.apiKeys?.[config.provider] || config.apiKey || '';
+    const apiEndpoint = String(config.apiEndpoint || '').trim();
+    if (!apiEndpoint) {
+      throw new Error('API 地址未配置，请在设置中填入接口地址');
+    }
+    try {
+      new URL(apiEndpoint);
+    } catch {
+      throw new Error('API 地址格式不正确，请检查设置中的接口地址');
+    }
+
+    // 按当前供应商解析 API Key：多服务商映射已有值时只读对应槽位，避免串用；
+    // 仅在旧版未迁移配置（apiKeys 为空）时用旧单 apiKey 兜底。
+    const hasProviderKeys = config.apiKeys && typeof config.apiKeys === 'object'
+      && Object.keys(config.apiKeys).length > 0;
+    const rawApiKey = hasProviderKeys
+      ? (config.apiKeys[config.provider] || '')
+      : (config.apiKey || '');
+    const apiKey = String(rawApiKey).trim();
     if (!apiKey) {
       throw new Error('API Key 未配置，请在设置中填入 API Key');
+    }
+
+    const model = String(config.model || '').trim();
+    if (!model) {
+      throw new Error('视觉模型未配置，请在设置中选择或输入模型 ID');
     }
 
     // Build user message
@@ -209,7 +249,12 @@ class ApiClient {
     // 关闭思考模式（呆喵只说一句话，思考既拖慢响应又可能把 token 预算吃光）。
     // 各家的参数名并不一致，传错字段会被严格校验的服务商以 400 拒绝 ——
     // 所以只对能确认字段的服务商下发，其余宁可不发（多思考 << 整条请求失败）。
-    let thinkingParams = ApiClient.buildThinkingParams(config.apiEndpoint, config.model);
+    let thinkingParams = ApiClient.buildThinkingParams(
+      apiEndpoint,
+      model,
+      this.modelCatalog,
+      config.provider
+    );
     let thinkingFallbackUsed = false;
     let truncationLevel = 0;
 
@@ -218,8 +263,8 @@ class ApiClient {
       let truncatedFallback = '';   // 被截断但至少有内容的回复，作为最后兜底
       for (let attempt = 0; attempt < MAX_TOKEN_ATTEMPTS; attempt++) {
         if (attempt > 0) {
-          console.warn(`[API] Retry ${attempt} after ${attempt * 3}s...`);
-          await waitForRetry(attempt * 3000, signal);
+          console.warn(`[API] Retry ${attempt} after ${attempt * retryDelayMs / 1000}s...`);
+          await waitForRetry(attempt * retryDelayMs, signal);
         }
 
         // 300 → 600 → 900；第三次仍被截断时使用已拿到的片段。
@@ -231,13 +276,13 @@ class ApiClient {
 
         try {
           const requestBody = {
-            model: config.model,
+            model,
             messages,
             max_tokens: maxTokens,
             temperature: config.temperature,
             ...(thinkingParams || {}),
           };
-          const response = await fetch(config.apiEndpoint, {
+          const response = await fetch(apiEndpoint, {
             method: 'POST',
             headers: {
               'Content-Type': 'application/json',
@@ -271,7 +316,7 @@ class ApiClient {
           // 正文还没开始就没了）。这种情况不能当成普通的"空回复"，否则用户完全查不出原因。
           const truncated = choice.finish_reason === 'length';
           const parsed = ApiClient.extractScene(msg.content);
-          let reply = parsed.reply.slice(0, 25);
+          let reply = Array.from(parsed.reply).slice(0, 25).join('');
 
           if (truncated && reply.length >= truncatedFallback.length) truncatedFallback = reply;
 
@@ -288,24 +333,29 @@ class ApiClient {
           }
 
           if (!reply || reply.trim() === '') {
-            lastError = truncated
-              ? new Error(`回复被截断：输出预算已达到 ${MAX_TOKENS_LIMIT} tokens（思考型模型会先占用预算），建议换一个不强制思考的模型`)
-              : new Error('AI 返回了空内容，请重试');
-            if (attempt < MAX_TOKEN_ATTEMPTS - 1) continue; // retry on empty
-            throw lastError;
+            if (truncated && attempt === MAX_TOKEN_ATTEMPTS - 1 && truncatedFallback) {
+              reply = truncatedFallback;
+            } else {
+              lastError = truncated
+                ? new Error(`回复被截断：输出预算已达到 ${MAX_TOKENS_LIMIT} tokens（思考型模型会先占用预算），建议换一个不强制思考的模型`)
+                : new Error('AI 返回了空内容，请重试');
+              if (attempt < MAX_TOKEN_ATTEMPTS - 1) continue; // retry on empty
+              throw lastError;
+            }
           }
 
           // 试到最后一次仍被截断：用能拿到的那段内容（总比一句话都没有强）
           if (signal?.aborted) throw createAbortError();
           if (truncated) reply = truncatedFallback || reply;
 
-          this.chatManager.addMessage({ role: 'assistant', content: reply });
+          // 请求了场景识别但模型没给标签时按"无法识别"计入其他
+          const scene = classifyScene ? (parsed.scene || 'other') : null;
+          this.chatManager.addMessage({ role: 'assistant', content: reply }, { scene });
           this.statsTracker.addMessage();
           if (data.usage?.total_tokens) {
             this.statsTracker.addTokens(data.usage.total_tokens);
           }
-          // 请求了场景识别但模型没给标签时按"无法识别"计入其他
-          return { reply, scene: classifyScene ? (parsed.scene || 'other') : null };
+          return { reply, scene };
         } finally {
           requestSignal.cleanup();
         }

@@ -48,12 +48,12 @@
 			],
 			"Ear": [
 				{
-					"File": "motions/blink.motion3.json",
+					"File": "motions/ear_twitch_1.motion3.json",
 					"FadeInTime": 0.02,
 					"FadeOutTime": 0.05
 				},
 				{
-					"File": "motions/ear_twitch.motion3.json",
+					"File": "motions/ear_twitch_2.motion3.json",
 					"FadeInTime": 0.04,
 					"FadeOutTime": 0.1
 				}

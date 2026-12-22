@@ -89,7 +89,10 @@ function renderStats(stats) {
 api.on('main:status-change', (status) => {
   if (status === 'idle') updateStatus('闲置中');
   else if (status === 'running') updateStatus('运行中');
-  else updateStatus('已停止');
+  else if (status === 'stopped') {
+    setRunningUI(false);
+    updateStatus('已停止');
+  } else updateStatus('已停止');
 });
 
 // --- New AI response ---
@@ -123,7 +126,7 @@ function humanizeApiError(raw) {
     return `API Key 无效或已过期${tag}：请在「设置」里重新填写并保存`;
   }
   if (status === '413') {
-    return `请求体过大${tag}：服务商在模型处理前拒绝了上传内容。请完全退出并重启呆喵以加载“仅上传本轮截图”的修复；若仍失败，请检查设置里的接口地址（DeepSeek 应使用 /v1/chat/completions）`;
+    return `请求体过大${tag}：服务商拒绝了当前请求内容，请检查设置里的接口地址（DeepSeek 应使用 /v1/chat/completions）或更换模型重试`;
   }
   if (status === '404') {
     return `模型不存在或没有权限${tag}：请在「设置」的「视觉模型」里换一个`;
@@ -131,7 +134,7 @@ function humanizeApiError(raw) {
   if (status === '429') {
     return `请求太频繁或额度受限${tag}：稍后再试，或把「截图间隔」调大一点`;
   }
-  if (/timeout|aborted|ECONN|ENOTFOUND|fetch failed|network/i.test(text)) {
+  if (/timeout|aborted|ECONN|ENOTFOUND|fetch failed|network|请求超时/i.test(text)) {
     return '网络不通或请求超时：检查网络／代理后重试';
   }
   if (detail) return detail.replace(/\\"/g, '"').slice(0, 140);
@@ -143,61 +146,90 @@ function showError(msg) {
 }
 
 // --- Config Panel ---
-const PROVIDER_ENDPOINTS = {
-  custom: '',
-  moonshot: 'https://api.moonshot.cn/v1/chat/completions',
-  volcano: 'https://ark.cn-beijing.volces.com/api/v3/chat/completions',
-  alibaba: 'https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions',
-  zhipu: 'https://open.bigmodel.cn/api/paas/v4/chat/completions',
-  siliconflow: 'https://api.siliconflow.cn/v1/chat/completions',
-  deepseek: 'https://api.deepseek.com/v1/chat/completions',
-  mimo: 'https://token-plan-cn.xiaomimimo.com/v1/chat/completions',
-  other: '',
+// 预设服务商地址与视觉模型由主进程 ModelCatalogManager 统一提供
+//（内置 models.json 兜底 + 本地缓存 + 联网热更），前端不单独硬编码一份。
+const PROVIDER_ENDPOINTS = { custom: '', other: '' };
+const PROVIDER_MODELS = { custom: [], other: [] };
+let modelCatalogLoaded = false;
+let modelCatalogVersion = '';
+
+function compareCatalogVersions(a, b) {
+  const parse = (s) => String(s || '')
+    .trim()
+    .replace(/^v/i, '')
+    .split(/[.+-]/)
+    .map((n) => parseInt(n, 10) || 0);
+  const pa = parse(a);
+  const pb = parse(b);
+  const len = Math.max(pa.length, pb.length);
+  for (let i = 0; i < len; i += 1) {
+    const x = pa[i] || 0;
+    const y = pb[i] || 0;
+    if (x > y) return 1;
+    if (x < y) return -1;
+  }
+  return 0;
+}
+
+function formatDisplayScale(display) {
+  return `${Number(display).toFixed(2).replace(/0$/, '')}x`;
+}
+
+const CATALOG_SOURCE_LABELS = {
+  remote: '在线最新',
+  cache: '本地缓存',
+  bundled: '内置清单',
 };
 
-const PROVIDER_MODELS = {
-  custom: [],
-  moonshot: [
-    { name: 'Kimi K2.6', id: 'kimi-k2.6', inputPrice: '6.50 元/M tokens', outputPrice: '27.00 元/M tokens', note: '256K 上下文 · 支持图片/视频输入', cheap: true },
-    { name: 'Kimi K3', id: 'kimi-k3', inputPrice: '20.00 元/M tokens', outputPrice: '100.00 元/M tokens', note: '旗舰 · 1M 上下文 · 支持图片/视频输入', cheap: false },
-    { name: 'Kimi K2.7 Code 高速版', id: 'kimi-k2.7-code-highspeed', inputPrice: '13.00 元/M tokens', outputPrice: '54.00 元/M tokens', note: '代码向高速版 · 支持图片输入', cheap: false },
-  ],
-  volcano: [
-    { name: '豆包 Seed 2.1 Lite', id: 'doubao-seed-2.1-lite', inputPrice: '0.80 元/M tokens', outputPrice: '2.70 元/M tokens', note: '轻量 · 多模态理解', cheap: true },
-    { name: '豆包 Seed 2.1 Turbo', id: 'doubao-seed-2.1-turbo', inputPrice: '3.00 元/M tokens', outputPrice: '15.00 元/M tokens', note: '多模态理解 · 上下文 256K', cheap: false },
-    { name: '豆包 Seed 2.1 Pro', id: 'doubao-seed-2.1-pro', inputPrice: '6.00 元/M tokens', outputPrice: '30.00 元/M tokens', note: '旗舰 · 多模态理解 · 上下文 1M', cheap: false },
-    { name: '豆包 Seed Evolving', id: 'doubao-seed-evolving', inputPrice: '6.00 元/M tokens', outputPrice: '30.00 元/M tokens', note: '快速迭代版 · 多模态理解', cheap: false },
-  ],
-  alibaba: [
-    { name: 'Qwen3-VL-Flash', id: 'qwen3-vl-flash', inputPrice: '0.15 元/M tokens（≤32K）', outputPrice: '1.50 元/M tokens（≤32K）', note: '最省的视觉模型 · 32K 以上按 0.30 / 3.00 计', cheap: true },
-    { name: 'Qwen3-VL-Plus', id: 'qwen3-vl-plus', inputPrice: '1.00 元/M tokens（≤32K）', outputPrice: '10.00 元/M tokens（≤32K）', note: '均衡视觉模型 · 32K 以上按 1.50 / 15.00 计', cheap: false },
-    { name: 'Qwen3-VL 235B Instruct', id: 'qwen3-vl-235b-a22b-instruct', inputPrice: '以百炼官网为准', outputPrice: '以百炼官网为准', note: '开源版 235B · 指令版', cheap: false },
-  ],
-  zhipu: [
-    { name: 'GLM-4.6V-FlashX', id: 'GLM-4.6V-FlashX', inputPrice: '0.15 元/M tokens（≤32K）', outputPrice: '1.50 元/M tokens（≤32K）', note: '最省 · 视觉理解', cheap: true },
-    { name: 'GLM-4.6V', id: 'GLM-4.6V', inputPrice: '1.00 元/M tokens（≤32K）', outputPrice: '3.00 元/M tokens（≤32K）', note: '均衡 · 支持工具调用', cheap: false },
-    { name: 'GLM-5V-Turbo', id: 'GLM-5V-Turbo', inputPrice: '5.00 元/M tokens（≤32K）', outputPrice: '22.00 元/M tokens（≤32K）', note: '旗舰多模态 · 32K 以上按 7.00 / 26.00 计', cheap: false },
-    { name: 'GLM-4.6V-Flash', id: 'GLM-4.6V-Flash', inputPrice: '免费', outputPrice: '免费', note: '免费视觉模型', cheap: false },
-  ],
-  siliconflow: [
-    { name: 'GLM-4.5V', id: 'zai-org/GLM-4.5V', inputPrice: '1.00 元/M tokens', outputPrice: '6.00 元/M tokens', note: '视觉理解 · 硅基流动托管', cheap: true },
-    { name: 'PaddleOCR-VL 1.5', id: 'PaddlePaddle/PaddleOCR-VL-1.5', inputPrice: '免费', outputPrice: '免费', note: 'OCR 专用，不适合看屏幕内容', cheap: false },
-  ],
-  deepseek: [
-    { name: 'DeepSeek Flash', id: 'deepseek-flash', inputPrice: '0.15 美元/M tokens（非高峰）', outputPrice: '0.60 美元/M tokens（非高峰）', note: '支持图片输入；高峰时段 0.30 / 1.20', cheap: true },
-  ],
-  mimo: [
-    { name: 'MiMo V2.6', id: 'MiMo-V2.6', inputPrice: '订阅制（Token Plan）', outputPrice: '订阅制（Token Plan）', note: '旗舰全模态 · 按订阅额度计费，不按 token 计价', cheap: false },
-  ],
-  other: [],
-};
+function applyModelCatalog(catalog, { rerender = false, force = false } = {}) {
+  if (!catalog || typeof catalog !== 'object' || !catalog.providers) return;
+  if (
+    modelCatalogLoaded
+    && !force
+    && modelCatalogVersion
+    && catalog.version
+    && compareCatalogVersions(catalog.version, modelCatalogVersion) < 0
+  ) {
+    return;
+  }
+
+  for (const key of Object.keys(PROVIDER_ENDPOINTS)) {
+    if (key !== 'custom' && key !== 'other') delete PROVIDER_ENDPOINTS[key];
+  }
+  for (const key of Object.keys(PROVIDER_MODELS)) {
+    if (key !== 'custom' && key !== 'other') delete PROVIDER_MODELS[key];
+  }
+
+  for (const [providerId, entry] of Object.entries(catalog.providers)) {
+    if (!entry || typeof entry !== 'object') continue;
+    PROVIDER_ENDPOINTS[providerId] = typeof entry.endpoint === 'string' ? entry.endpoint : '';
+    PROVIDER_MODELS[providerId] = Array.isArray(entry.models) ? entry.models : [];
+  }
+
+  modelCatalogLoaded = true;
+  modelCatalogVersion = catalog.version || '';
+
+  const verEl = document.getElementById('cfgModelCatalogVer');
+  if (verEl) {
+    const ver = catalog.version || '';
+    const srcLabel = CATALOG_SOURCE_LABELS[catalog.source] || '';
+    verEl.textContent = ver ? `目录 ${ver}` : '';
+    verEl.title = [srcLabel, catalog.updatedAt ? `更新日期：${catalog.updatedAt}` : ''].filter(Boolean).join(' · ');
+  }
+
+  // 后台/手动刷新只更新候选卡片与价格，绝不覆盖用户已填好的 API 地址与当前选中模型
+  if (rerender) {
+    const preferCustom = Boolean(document.querySelector('#cfgModelList .custom-model-card.selected'));
+    populateModels(cfgProvider.value, document.getElementById('cfgModel').value, { preferCustom });
+  }
+}
 
 const cfgProvider = document.getElementById('cfgProvider');
 const cfgModel = document.getElementById('cfgModel');
 const cfgEndpoint = document.getElementById('cfgEndpoint');
 const cfgInterval = document.getElementById('cfgInterval');
 const cfgIntervalVal = document.getElementById('cfgIntervalVal');
-function populateModels(provider, currentModel) {
+function populateModels(provider, currentModel, { preferCustom = false } = {}) {
   const container = document.getElementById('cfgModelList');
   const models = PROVIDER_MODELS[provider] || [];
 
@@ -215,32 +247,34 @@ function populateModels(provider, currentModel) {
     return;
   }
 
-  // 当前模型是否为自定义（不在预设列表中）
-  const isCustom = currentModel && !models.find(m => m.id === currentModel);
+  // 当前模型是否为自定义（不在预设列表中，或刷新前用户正处于自定义模型模式）
+  const isCustom = preferCustom
+    ? (!currentModel || !models.find(m => m.id === currentModel))
+    : Boolean(currentModel && !models.find(m => m.id === currentModel));
 
-  // 无任何选择时自动选最便宜的
-  if (!currentModel) {
+  // 非自定义模式下无任何选择时自动选最便宜的
+  if (!currentModel && !isCustom) {
     const cheap = models.find(m => m.cheap);
     currentModel = cheap ? cheap.id : models[0].id;
   }
   document.getElementById('cfgModel').value = currentModel || '';
 
   container.innerHTML = models.map(m => `
-    <div class="model-card${m.id === currentModel ? ' selected' : ''}" data-model="${m.id}">
+    <div class="model-card${m.id === currentModel ? ' selected' : ''}" data-model="${escapeAttr(m.id)}">
       <div class="model-radio${m.id === currentModel ? ' checked' : ''}"></div>
       <div class="model-info">
-        <div class="model-name">${m.name}</div>
-        <div class="model-id">${m.id}</div>
+        <div class="model-name">${escapeHtml(m.name)}</div>
+        <div class="model-id">${escapeHtml(m.id)}</div>
       </div>
       ${m.cheap ? '<span class="model-tag">最便宜</span>' : ''}
-      <div class="model-tooltip-trigger" data-tip="${m.id}">
+      <div class="model-tooltip-trigger" data-tip="${escapeAttr(m.id)}">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
-        <div class="model-tooltip" id="tip-${m.id}">
-          <div class="tooltip-row"><strong>${m.name}</strong></div>
-          <div class="tooltip-row"><span>模型ID:</span> ${m.id}</div>
-          <div class="tooltip-row"><span>输入价格:</span> ${m.inputPrice}</div>
-          <div class="tooltip-row"><span>输出价格:</span> ${m.outputPrice}</div>
-          ${m.note ? `<div class="tooltip-row"><span>说明:</span> ${m.note}</div>` : ''}
+        <div class="model-tooltip" id="tip-${escapeAttr(m.id)}">
+          <div class="tooltip-row"><strong>${escapeHtml(m.name)}</strong></div>
+          <div class="tooltip-row"><span>模型ID:</span> ${escapeHtml(m.id)}</div>
+          <div class="tooltip-row"><span>输入价格:</span> ${escapeHtml(m.inputPrice)}</div>
+          <div class="tooltip-row"><span>输出价格:</span> ${escapeHtml(m.outputPrice)}</div>
+          ${m.note ? `<div class="tooltip-row"><span>说明:</span> ${escapeHtml(m.note)}</div>` : ''}
         </div>
       </div>
     </div>
@@ -329,10 +363,10 @@ function applyEditPanel(config) {
   document.getElementById('editPosXVal').textContent = Math.round((config.petPositionX ?? 0) * 100) + '%';
   document.getElementById('editPosY').value = Math.round((config.petPositionY ?? 0.5) * 100);
   document.getElementById('editPosYVal').textContent = Math.round((config.petPositionY ?? 0.5) * 100) + '%';
-  // 显示值 = 实际缩放 × 2（例如实际 0.5x 显示为 1.0x，实际 0.25x 显示为 0.5x）
+  // 显示值 = 实际缩放 × 2（例如实际 0.5x 显示为 1.0x，实际 0.375x 显示为 0.75x）
   const scale = Math.round(((config.petScale ?? 0.5) / 0.5) * 100);
   document.getElementById('editScale').value = scale;
-  document.getElementById('editScaleVal').textContent = (scale / 100).toFixed(1) + 'x';
+  document.getElementById('editScaleVal').textContent = formatDisplayScale(scale / 100);
 
   document.getElementById('editFixedPosition').checked = config.fixedPosition || false;
   document.getElementById('editMousePassthrough').checked = config.mousePassthrough ?? false;
@@ -343,7 +377,12 @@ function applyEditPanel(config) {
 }
 
 async function loadConfigToForm() {
-  const config = await api.invoke('control:get-config');
+  const [config, catalog] = await Promise.all([
+    api.invoke('control:get-config'),
+    modelCatalogLoaded ? Promise.resolve(null) : api.invoke('control:get-models'),
+  ]);
+  // 若等待期间后台热更（main:models-updated）已先落地，避免用先发起的旧快照覆盖新目录
+  if (catalog && !modelCatalogLoaded) applyModelCatalog(catalog);
   if (!config) return;
   currentConfig = config;
 
@@ -355,13 +394,26 @@ async function loadConfigToForm() {
   // 若照抄配置原值，会出现"滑块停在 30、标签却写 60s"的不一致。
   cfgIntervalVal.textContent = cfgInterval.value + 's';
 
-  // 优先用保存的 provider，其次从 endpoint 反推
-  savedProvider = config.provider || 'custom';
-  if (!PROVIDER_ENDPOINTS[savedProvider]) {
-    savedProvider = 'custom';
+  // 优先保留已保存的有效服务商（custom / other 的默认端点为空串，必须用 hasOwnProperty 判断，
+  // 避免把用户显式选择的 other / custom 误判为未配置而覆盖其 API Key）。
+  const hasOwn = Object.prototype.hasOwnProperty;
+  savedProvider = config.provider && hasOwn.call(PROVIDER_ENDPOINTS, config.provider)
+    ? config.provider
+    : '';
+  // 仅在老配置缺失/未知 provider，或全新未配置的默认状态下按 endpoint 反推预设服务商
+  const isUnconfiguredDefault = savedProvider === 'custom'
+    && !config.apiKey
+    && (!config.apiKeys || Object.keys(config.apiKeys).length === 0)
+    && !config.model;
+  if (!savedProvider || isUnconfiguredDefault) {
+    let inferred = '';
     for (const [key, url] of Object.entries(PROVIDER_ENDPOINTS)) {
-      if (url && config.apiEndpoint === url) { savedProvider = key; break; }
+      if (url && config.apiEndpoint === url) { inferred = key; break; }
     }
+    if (!inferred && config.apiEndpoint?.includes('xiaomimimo.com')) {
+      inferred = 'mimo';
+    }
+    savedProvider = inferred || savedProvider || 'custom';
   }
   cfgProvider.value = savedProvider;
   populateModels(savedProvider, config.model || '');
@@ -378,7 +430,17 @@ async function loadConfigToForm() {
 
 document.getElementById('saveConfigBtn').addEventListener('click', async () => {
   const provider = cfgProvider.value;
-  const apiKeyVal = document.getElementById('cfgApiKey').value;
+  const apiKeyEl = document.getElementById('cfgApiKey');
+  const apiKeyVal = apiKeyEl.value.trim();
+  apiKeyEl.value = apiKeyVal;
+  const apiEndpointVal = cfgEndpoint.value.trim();
+  cfgEndpoint.value = apiEndpointVal;
+  const modelVal = cfgModel.value.trim();
+  cfgModel.value = modelVal;
+  const customModelInput = document.getElementById('cfgCustomModel');
+  if (customModelInput && customModelInput.value !== customModelInput.value.trim()) {
+    customModelInput.value = customModelInput.value.trim();
+  }
   // 按供应商分别保存 API Key（合并进 apiKeys 映射）
   const apiKeys = { ...(currentConfig?.apiKeys || {}), [provider]: apiKeyVal };
   // 手填的数字不受 min/max 约束，先夹到合法范围再回填输入框，
@@ -394,16 +456,45 @@ document.getElementById('saveConfigBtn').addEventListener('click', async () => {
     provider,
     apiKey: apiKeyVal,
     apiKeys,
-    apiEndpoint: document.getElementById('cfgEndpoint').value,
-    model: cfgModel.value,
+    apiEndpoint: apiEndpointVal,
+    model: modelVal,
     screenshotInterval: parseInt(cfgInterval.value),
     maxFps,
     temperature,
   };
-  await api.invoke('control:save-config', config);
-  currentConfig = config;
+  currentConfig = await api.invoke('control:save-config', config);
   showToast('配置已保存！');
 });
+
+// 远程模型目录热更推送 & 手动刷新按钮
+api.on('main:models-updated', (catalog) => {
+  if (!catalog) return;
+  applyModelCatalog(catalog, { rerender: true, force: true });
+});
+
+const refreshModelsBtn = document.getElementById('refreshModelsBtn');
+if (refreshModelsBtn) {
+  refreshModelsBtn.addEventListener('click', async () => {
+    refreshModelsBtn.disabled = true;
+    refreshModelsBtn.textContent = '刷新中...';
+    try {
+      const res = await api.invoke('control:refresh-models');
+      if (res && res.catalog) applyModelCatalog(res.catalog, { rerender: true, force: true });
+      if (res && res.ok) {
+        showToast(res.updated
+          ? `模型列表已更新（${res.catalog.version}）`
+          : `模型列表已是最新（${res.catalog.version}）`);
+      } else {
+        showToast(`刷新失败，继续使用本地列表：${res?.error || '网络不可用'}`);
+      }
+    } catch (err) {
+      showToast('刷新失败：' + (err?.message || '未知错误'));
+    } finally {
+      refreshModelsBtn.disabled = false;
+      refreshModelsBtn.textContent = '刷新列表';
+    }
+  });
+}
 
 // --- API Key 显示/隐藏切换 ---
 const apiKeyInput = document.getElementById('cfgApiKey');
@@ -441,7 +532,7 @@ document.getElementById('editPosY').addEventListener('input', (e) => {
   debounceUpdatePetPosition();
 });
 document.getElementById('editScale').addEventListener('input', (e) => {
-  document.getElementById('editScaleVal').textContent = (e.target.value / 100).toFixed(1) + 'x';
+  document.getElementById('editScaleVal').textContent = formatDisplayScale(e.target.value / 100);
   debounceUpdatePetPosition();
 });
 // 输入框显示值 / 100 = 显示倍数（0.5-1.5x），实际缩放 = 显示倍数 × 0.5
@@ -519,6 +610,30 @@ async function updatePetPosition() {
 }
 
 // --- History Panel ---
+const SCENE_BADGE_META = {
+  work: { label: '工作', className: 'scene-work' },
+  fun: { label: '娱乐', className: 'scene-fun' },
+  other: { label: '其他', className: 'scene-other' },
+};
+
+function renderSceneBadge(scene) {
+  const meta = scene ? SCENE_BADGE_META[scene] : null;
+  if (!meta) return '';
+  return `<span class="scene-badge ${meta.className}">${meta.label}</span>`;
+}
+
+function renderHistoryMessageInner(m) {
+  const badge = m.role === 'assistant' ? renderSceneBadge(m.scene) : '';
+  return `
+    <div class="history-meta">
+      ${badge}
+      <span class="time">${new Date(m.timestamp).toLocaleTimeString()}</span>
+    </div>
+    ${m.image ? `<img class="history-img" src="${m.image}" alt="截图">` : ''}
+    ${m.content ? `<div class="content">${escapeHtml(m.content)}</div>` : ''}
+  `;
+}
+
 async function refreshHistory() {
   const history = await api.invoke('control:get-chat-history');
   const list = document.getElementById('historyList');
@@ -528,9 +643,7 @@ async function refreshHistory() {
   }
   list.innerHTML = history.map(m => `
     <div class="history-msg ${m.role}">
-      <div class="time">${new Date(m.timestamp).toLocaleTimeString()}</div>
-      ${m.image ? `<img class="history-img" src="${m.image}" alt="截图">` : ''}
-      ${m.content ? `<div class="content">${escapeHtml(m.content)}</div>` : ''}
+      ${renderHistoryMessageInner(m)}
     </div>
   `).join('');
   list.scrollTop = list.scrollHeight;
@@ -543,11 +656,7 @@ function addHistoryMessage(msg) {
   }
   const div = document.createElement('div');
   div.className = `history-msg ${msg.role}`;
-  div.innerHTML = `
-    <div class="time">${new Date(msg.timestamp).toLocaleTimeString()}</div>
-    ${msg.image ? `<img class="history-img" src="${msg.image}" alt="截图">` : ''}
-    ${msg.content ? `<div class="content">${escapeHtml(msg.content)}</div>` : ''}
-  `;
+  div.innerHTML = renderHistoryMessageInner(msg);
   list.appendChild(div);
   list.scrollTop = list.scrollHeight;
 }

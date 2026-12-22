@@ -10,6 +10,8 @@
       width: 100%; height: 100%;
       overflow: hidden;
       background: transparent;
+      user-select: none;
+      -webkit-user-select: none;
     }
     canvas { display: block; width: 100%; height: 100%; pointer-events: none; }
     /* 啦啦球：两张透明 PNG，位置每帧由 pet-app-esm.js 贴到左右手上 */
@@ -37,6 +39,7 @@
       font-size: calc(13px * var(--bubble-k));
       text-align: center;
       pointer-events: none; opacity: 0; transition: opacity 0.3s;
+      user-select: none; -webkit-user-select: none;
       box-shadow: 0 2px 8px rgba(0,0,0,0.1);
       white-space: normal; word-break: break-word;
       overflow-wrap: break-word;

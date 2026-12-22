@@ -51,7 +51,7 @@ function createHarness() {
 
 test('待机计时器按可见性和播放状态选择动作并继续续期', () => {
   const harness = createHarness();
-  harness.controller.setPools({ idleStand: ['nod', 'blink'], idleSit: [], click: [], clickSit: [] });
+  harness.controller.setPools({ idleStand: ['nod', 'ear_twitch_1'], idleSit: [], click: [], clickSit: [] });
   harness.controller.start();
   harness.runTimer(5000);
   assert.deepEqual(harness.calls, [{ name: 'nod', priority: 1 }]);
@@ -60,14 +60,14 @@ test('待机计时器按可见性和播放状态选择动作并继续续期', ()
 
 test('点击冷却生效，并且坐下状态使用坐姿点击池', () => {
   const harness = createHarness();
-  harness.controller.setPools({ idleStand: [], idleSit: [], click: ['nod', 'blink'], clickSit: ['blink'] });
+  harness.controller.setPools({ idleStand: [], idleSit: [], click: ['nod', 'ear_twitch_1'], clickSit: ['ear_twitch_1'] });
   harness.controller.setCanSit(true);
   harness.controller.reactToClick();
   harness.controller.reactToClick();
   assert.deepEqual(harness.calls, [{ name: 'nod', priority: 3 }]);
   harness.setNow(2000);
   harness.controller.reactToClick();
-  assert.deepEqual(harness.calls.slice(-1), [{ name: 'blink', priority: 3 }]);
+  assert.deepEqual(harness.calls.slice(-1), [{ name: 'ear_twitch_1', priority: 3 }]);
 });
 
 test('站坐状态机按权重切换并支持坐姿不可用回退', () => {

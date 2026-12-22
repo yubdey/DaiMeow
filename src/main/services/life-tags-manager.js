@@ -163,7 +163,8 @@ class LifeTagsManager {
   getAll() {
     const useDays = this.data.useDays.length;
     const data = { ...this.data, sceneCounts: this.getSceneCounts() };
-    return TAG_DEFS.map((def) => {
+    let newlyUnlocked = false;
+    const result = TAG_DEFS.map((def) => {
       const base = {
         id: def.id,
         name: def.name,
@@ -195,7 +196,10 @@ class LifeTagsManager {
         }
         const unlocked = level > 0;
         if (unlocked && !this.data.unlockedAt[def.id]) {
-          this.data.unlockedAt[def.id] = this._timeStr(new Date());
+          const unlockedAt = this._timeStr(new Date());
+          this.data.unlockedAt[def.id] = unlockedAt;
+          base.firstUnlockedAt = unlockedAt;
+          newlyUnlocked = true;
         }
         return Object.assign(base, {
           type: 'level',
@@ -225,20 +229,32 @@ class LifeTagsManager {
       }
       const unlocked = !!def.calc(data);
       if (unlocked && !this.data.unlockedAt[def.id]) {
-        this.data.unlockedAt[def.id] = this._timeStr(new Date());
+        const unlockedAt = this._timeStr(new Date());
+        this.data.unlockedAt[def.id] = unlockedAt;
+        base.firstUnlockedAt = unlockedAt;
+        newlyUnlocked = true;
       }
+      const isSlacker = def.id === 'slacker';
+      const progress = unlocked
+        ? 1
+        : (isSlacker ? 0 : Math.min(1, this.data.totalSeconds / (10 * 3600)));
+      const progressText = unlocked
+        ? '已达成'
+        : (isSlacker
+          ? '工作与娱乐占比均低于 65% 时解锁'
+          : (this.data.totalSeconds <= 10 * 3600
+            ? `总使用 ${Math.floor(this.data.totalSeconds / 3600)}h / 10h 后开始判定`
+            : '日均使用超过 1 小时后解锁'));
       return Object.assign(base, {
         type: 'simple',
         unlocked,
         locked: false,
-        progress: unlocked
-          ? 1
-          : Math.min(1, this.data.totalSeconds / (10 * 3600)),
-        progressText: unlocked
-          ? '已达成'
-          : `总使用 ${Math.floor(this.data.totalSeconds / 3600)}h / 10h 后开始判定`,
+        progress,
+        progressText,
       });
     });
+    if (newlyUnlocked) this.flush();
+    return result;
   }
 
 }

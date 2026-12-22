@@ -22,6 +22,10 @@ contextBridge.exposeInMainWorld('petAPI', {
   onShowSpeech: (callback) => {
     ipcRenderer.on('pet:show-speech', (event, text) => callback(text));
   },
+  // 右键菜单点播单个动作
+  onPlayAction: (callback) => {
+    ipcRenderer.on('pet:play-action', (event, action) => callback(action));
+  },
   onResize: (callback) => {
     ipcRenderer.on('pet:resize', (event, size) => callback(size));
   },
@@ -51,9 +55,14 @@ contextBridge.exposeInMainWorld('petAPI', {
     ipcRenderer.on('pet:visibility-changed', (event, visible) => callback(visible));
   },
 
-  // 右键菜单：菜单本体在主进程用原生 Menu 弹出（桌宠窗口太小，页面里画会被裁掉）
+  // 右键菜单：菜单本体在主进程由独立浮动窗口弹出（桌宠窗口太小，页面里画会被裁掉）
   openContextMenu: () => {
     ipcRenderer.send('pet:context-menu');
+  },
+
+  // 左键点击桌宠 → 请求主进程立即识屏答复（5s 内置 CD，并重置原本截图间隔）
+  triggerClickObserve: () => {
+    ipcRenderer.send('pet:click-observe');
   },
 
   notifyReady: (width, height) => {

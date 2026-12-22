@@ -581,13 +581,30 @@ function layoutBubble() {
   return true;
 }
 
-petAPI.onShowSpeech((text) => {
+function showSpeech(text, durationMs = 6000) {
+  if (!text) return;
   speechBubble.textContent = text;
   layoutBubble();   // 按当前窗口宽度定宽 + 定缩放
   measureBubble();  // 文案变了，尺寸必须重量（贴头位置和夹取都用这个缓存）
   speechBubble.classList.add('show');
   if (speechTimer) clearTimeout(speechTimer);
-  speechTimer = setTimeout(() => speechBubble.classList.remove('show'), 6000);
+  speechTimer = setTimeout(() => speechBubble.classList.remove('show'), durationMs);
+}
+
+petAPI.onShowSpeech((text) => {
+  showSpeech(text, 6000);
+});
+
+// 右键菜单点播动作：动作走 FORCE 覆盖当前待机，坐/站切换走状态机保持一致性
+petAPI.onPlayAction((action) => {
+  if (!action) return;
+  if (action === SIT_ACTION || action === STAND_ACTION) {
+    actionController.applyState(action === SIT_ACTION ? STATE_SIT : STATE_STAND);
+    return;
+  }
+  if (motionByName.has(action)) {
+    playAction(action, MotionPriority.FORCE);
+  }
 });
 
 petAPI.onResize((size) => {
@@ -670,15 +687,18 @@ function endPointerGesture(e) {
     try { pointerCaptureEl.releasePointerCapture(e.pointerId); } catch (err) { /* 忽略 */ }
     pointerCaptureEl = null;
   }
-  // 基本没动 + 时间够短 → 当成一次点击，回一个随机动作
-  if (!state.dragged && performance.now() - state.t < CLICK_MAX_DURATION_MS) actionController.reactToClick();
+  // 基本没动 + 时间够短 + 正常松手（排除 pointercancel）→ 回一个随机动作并请求主进程立即识屏答复（5s 内置 CD）
+  if (e.type === 'pointerup' && !state.dragged && performance.now() - state.t < CLICK_MAX_DURATION_MS) {
+    actionController.reactToClick();
+    petAPI.triggerClickObserve();
+  }
 }
 
 document.addEventListener('pointerup', endPointerGesture);
 document.addEventListener('pointercancel', endPointerGesture);
 
-// 右键 → 调整菜单（尺寸 / 固定位置 / 鼠标穿透 / 置顶 / 退出）。
-// 菜单由主进程原生弹出，这里只负责拦掉默认菜单并发个通知。
+// 右键 → 浮动菜单（动作 / 调整 / 固定位置 / 鼠标穿透 / 置顶 / 恢复默认 / 打开主界面 / 关闭呆喵）。
+// 菜单由主进程独立浮动窗口弹出，这里只负责拦掉默认菜单并发个通知。
 document.addEventListener('contextmenu', (e) => {
   e.preventDefault();
   petAPI.openContextMenu();
@@ -1217,11 +1237,14 @@ function renderChipsProps(now, centers) {
     propChips.style.transform = 'translate(-50%, -50%) rotate(' + CHIPS_BAG_ROT + 'deg)';
 
     // 右手始终扶在袋子右下角，左手的起落幅度只对应 GIF 里的那一小段提手动作。
+    // 显式重置双手不透明度，避免从「灵光一闪 / 思考中 / 打招呼」被打断切过来时残留旧内联 opacity。
+    propHandRight.style.opacity = '1';
     propHandRight.style.left = (mid[0] + CHIPS_RIGHT_HAND_OFFSET[0] * currentScale) + 'px';
     propHandRight.style.top = (mid[1] + CHIPS_RIGHT_HAND_OFFSET[1] * currentScale) + 'px';
     propHandRight.style.width = handW + 'px';
     propHandRight.style.transform = 'translate(-50%, -50%) rotate(-3deg)';
 
+    propHandLeft.style.opacity = '1';
     propHandLeft.style.left = (mid[0] + (CHIPS_LEFT_HAND_OFFSET[0] + pose.handX) * currentScale) + 'px';
     propHandLeft.style.top = (mid[1] + (CHIPS_LEFT_HAND_OFFSET[1] + pose.handY) * currentScale) + 'px';
     propHandLeft.style.width = handW + 'px';
@@ -1408,7 +1431,6 @@ function renderIdeaProps(now, centers) {
     propIdeaHand.style.top = handY + 'px';
     propIdeaHand.style.width = (IDEA_HAND_W * currentScale) + 'px';
     propIdeaHand.style.transform = 'translate(-50%, -50%) rotate(10deg)';
-    propHandLeft.style.opacity = '0';
     propHandRight.style.opacity = String(1 - restore);
     propHandRight.style.left = centers[1][0] + 'px';
     propHandRight.style.top = centers[1][1] + 'px';
@@ -1445,7 +1467,6 @@ function renderThinkingProps(now, centers) {
     propThinkingHand.style.top = (currentCY + THINKING_HAND_Y * currentScale) + 'px';
     propThinkingHand.style.width = (THINKING_HAND_W * currentScale) + 'px';
     propThinkingHand.style.transform = 'translate(-50%, -50%) rotate(10deg)';
-    propHandLeft.style.opacity = '0';
     propHandRight.style.opacity = '1';
     propHandRight.style.left = centers[1][0] + 'px';
     propHandRight.style.top = centers[1][1] + 'px';
@@ -1508,11 +1529,12 @@ function updateProps(now) {
   setPropVisible(propChip, chipsVisible);
   setPropVisible(propPig, pigVisible);
   setPropVisible(propGamepad, gamepadVisible);
-  const handsVisible = ideaVisible || thinkingVisible || helloVisible || chipsVisible || pigVisible || gamepadVisible;
-  setPropVisible(propHandLeft, handsVisible);
-  setPropVisible(propHandRight, handsVisible);
+  const leftHandVisible = helloVisible || chipsVisible || pigVisible || gamepadVisible;
+  const rightHandVisible = ideaVisible || thinkingVisible || leftHandVisible;
+  setPropVisible(propHandLeft, leftHandVisible);
+  setPropVisible(propHandRight, rightHandVisible);
 
-  if (!ballsVisible && !handsVisible && !droolVisible && !questionVisible && !ideaVisible && !thinkingVisible) return;
+  if (!ballsVisible && !leftHandVisible && !rightHandVisible && !droolVisible && !questionVisible && !ideaVisible && !thinkingVisible) return;
 
   const centers = pawCentersOnScreen();
   if (!centers) return;

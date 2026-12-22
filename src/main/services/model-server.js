@@ -40,7 +40,7 @@ class ModelServer {
             filePath = path.join(MODEL_DIR, 'daimeow', 'daimeow.model3.json');
           }
 
-          if (!fs.existsSync(filePath)) {
+          if (!fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
             res.writeHead(404);
             res.end('Not found');
             return;

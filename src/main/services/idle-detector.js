@@ -20,6 +20,14 @@ class IdleDetector {
     }, 1000);
   }
 
+  markActive() {
+    if (!this.isIdle) return;
+    this.isIdle = false;
+    if (this.onIdleChange) {
+      this.onIdleChange(false);
+    }
+  }
+
   stop() {
     if (this.interval) {
       clearInterval(this.interval);

@@ -22,7 +22,9 @@ const { PersonalityManager } = require('./services/personality-manager');
 const { GamepadPoller } = require('./services/gamepad-poller');
 const { PetDragController } = require('./services/pet-drag');
 const { NoticeManager } = require('./services/notice-manager');
+const { ModelCatalogManager } = require('./services/model-catalog');
 const { LifeTagsManager } = require('./services/life-tags-manager');
+const { createClickObserveController } = require('./services/click-observe');
 const { save: saveConfig } = require('./services/config-store');
 
 let controlWindow = null;
@@ -35,6 +37,7 @@ const statsTracker = new StatsTracker();
 const modelServer = new ModelServer();
 const personalityManager = new PersonalityManager();
 const noticeManager = new NoticeManager();
+const modelCatalog = new ModelCatalogManager();
 const lifeTagsManager = new LifeTagsManager();
 let apiClient = null;
 let idleDetector = null;
@@ -49,6 +52,19 @@ let petWindowReadyPromise = null;
 let petWindowReadyResolve = null;
 let petWindowReadyReject = null;
 let petMoveSaveTimer = null;
+let petContextMenu = null;
+let stopAllPollersFn = null;
+
+// 左键点击桌宠立即识屏：内置 5s CD，触发时立即重排定时器，并在本次对话完成后再次对齐间隔
+const clickObserveController = createClickObserveController({
+  isLoopRunning: () => screenshotTimer !== null,
+  isCycleRunning: () => cycleRunning,
+  onTrigger: () => {
+    if (idleDetector) idleDetector.markActive();
+    applyScreenshotInterval();
+    runCycle(cycleGeneration, { ignoreIdle: true, resetTimerOnComplete: true });
+  },
+});
 
 // ── 单实例保护 ────────────────────────────────────────────────────────────
 // 重复双击 start.bat（或反复点快捷方式）会拉起多个完整实例：出现多个控制面板、
@@ -77,6 +93,7 @@ app.whenReady().then(async () => {
   await modelServer.start();
 
   loadConfig();
+  modelCatalog.load();
 
   // 词条系统与历史运行总时长对齐，保证家里蹲的"总使用"和主页显示一致
   lifeTagsManager.syncWithStatsTracker(statsTracker.totalUptime);
@@ -90,18 +107,30 @@ app.whenReady().then(async () => {
     { getAll: getConfig },
     chatManager,
     statsTracker,
-    personalityManager
+    personalityManager,
+    modelCatalog
   );
 
-  registerIpcHandlers({
+  const stopAllPollers = () => {
+    if (mousePoller) { mousePoller.stop(); mousePoller = null; }
+    if (gamepadPoller) { gamepadPoller.stop(); gamepadPoller = null; }
+    if (petWindow && !petWindow.isDestroyed()) {
+      petWindow.webContents.send('pet:gamepad-probe', false);
+    }
+  };
+  stopAllPollersFn = stopAllPollers;
+
+  const ipcResult = registerIpcHandlers({
     getPetWindow: () => petWindow,
     ensurePetWindow,
     markPetReady,
     getControlWindow: () => controlWindow,
+    showControlWindow,
     getChatManager: () => chatManager,
     getModelServer: () => modelServer,
     getPersonalityManager: () => personalityManager,
     getNoticeManager: () => noticeManager,
+    getModelCatalog: () => modelCatalog,
     getLifeTagsManager: () => lifeTagsManager,
     getStatsTracker: () => statsTracker,
     getPetDrag: () => petDragController,
@@ -117,30 +146,44 @@ app.whenReady().then(async () => {
       // 判断"是否已启动"会永远为假，探测就发不出去。
     },
     startGamepadPoller,
-    stopPollers: () => {
-      if (mousePoller) { mousePoller.stop(); mousePoller = null; }
-      if (gamepadPoller) { gamepadPoller.stop(); gamepadPoller = null; }
-      if (petWindow && !petWindow.isDestroyed()) {
-        petWindow.webContents.send('pet:gamepad-probe', false);
-      }
-    },
+    stopPollers: stopAllPollers,
     isLoopRunning: () => screenshotTimer !== null,
     startLoop,
     stopLoop,
     applyScreenshotInterval,
-    // 桌宠右键菜单里的「退出呆喵」：跟托盘退出走同一条路径
+    triggerClickObserve: () => clickObserveController.trigger(),
+    // 桌宠右键菜单里的「关闭呆喵」：跟托盘退出走同一条路径
     quitApp: () => {
       app.quit();
     },
   });
+  petContextMenu = ipcResult ? ipcResult.petContextMenu : null;
 
   // 后台异步检查远程公告，不阻塞启动；失败静默
   noticeManager.check().then((notice) => {
-    if (notice && controlWindow && !controlWindow.isDestroyed()) {
-      controlWindow.webContents.send('main:show-notice', notice);
+    if (notice) sendWhenControlReady('main:show-notice', notice);
+  });
+
+  // 后台异步拉取最新视觉模型目录（GitHub Pages 主源 + jsDelivr 备源），失败静默保留本地
+  modelCatalog.refresh().then((result) => {
+    if (result && result.updated) {
+      sendWhenControlReady('main:models-updated', result.catalog);
     }
   });
 });
+
+/** 向控制面板推送启动期异步消息：若渲染页尚未加载完成，等到 did-finish-load 再发，避免首屏丢消息 */
+function sendWhenControlReady(channel, payload) {
+  const win = controlWindow;
+  if (!win || win.isDestroyed()) return;
+  if (win.webContents.isLoading()) {
+    win.webContents.once('did-finish-load', () => {
+      if (!win.isDestroyed()) win.webContents.send(channel, payload);
+    });
+    return;
+  }
+  win.webContents.send(channel, payload);
+}
 
 /** 控制面板窗口：还在就复用，被关掉过（已销毁）就重新建一个 */
 function ensureControlWindow() {
@@ -198,7 +241,11 @@ function ensurePetWindow() {
   });
 
   win.on('show', () => sendPetVisibility(true));
-  win.on('hide', () => sendPetVisibility(false));
+  win.on('hide', () => {
+    petDragController.stop();
+    if (petContextMenu) petContextMenu.hide();
+    sendPetVisibility(false);
+  });
 
   // Sync position sliders after native drag (debounced)
   win.on('move', () => {
@@ -222,6 +269,8 @@ function ensurePetWindow() {
   });
 
   win.on('closed', () => {
+    petDragController.stop();
+    if (petContextMenu) petContextMenu.hide();
     if (petMoveSaveTimer) {
       clearTimeout(petMoveSaveTimer);
       petMoveSaveTimer = null;
@@ -232,7 +281,17 @@ function ensurePetWindow() {
     petWindowReadyResolve = null;
     petWindowReadyReject = null;
     petWindowReadyPromise = null;
-    if (petWindow === win) petWindow = null;
+    if (petWindow === win) {
+      petWindow = null;
+      // 桌宠窗口若被意外关闭（如聚焦后按 Alt+F4 或渲染进程崩溃），
+      // 必须同步停掉截图循环与轮询器并通知控制面板，避免后台空转扣费与 UI 状态卡死。
+      const wasRunning = screenshotTimer !== null;
+      stopLoop();
+      if (stopAllPollersFn) stopAllPollersFn();
+      if (wasRunning && controlWindow && !controlWindow.isDestroyed()) {
+        controlWindow.webContents.send('main:status-change', 'stopped');
+      }
+    }
   });
 
   return petWindowReadyPromise;
@@ -247,7 +306,7 @@ function markPetReady() {
 }
 
 function startGamepadPoller() {
-  if (gamepadPoller || !petWindow || petWindow.isDestroyed()) return;
+  if (gamepadPoller || screenshotTimer === null || !petWindow || petWindow.isDestroyed()) return;
   console.log('[Gamepad] 检测到手柄，启动 XInput 轮询');
   gamepadPoller = new GamepadPoller(petWindow);
   gamepadPoller.start();
@@ -265,16 +324,19 @@ function startGamepadPoller() {
  * 渲染层那条探测保留：它负责覆盖「启动之后才插上的非 XInput 手柄」。
  */
 async function probeGamepadOnceAndStart() {
-  if (gamepadPoller) return;
+  if (gamepadPoller || screenshotTimer === null) return;
   if (!petWindow || petWindow.isDestroyed()) return;
   const found = await GamepadPoller.probeOnce();
-  if (found) startGamepadPoller();
+  if (found && screenshotTimer !== null && petWindow && !petWindow.isDestroyed()) {
+    startGamepadPoller();
+  }
 }
 
 app.on('window-all-closed', () => {});
 app.on('before-quit', () => {
   stopLoop();
   chatManager.clear();
+  if (petContextMenu) { petContextMenu.destroy(); petContextMenu = null; }
   if (mousePoller) { mousePoller.stop(); }
   if (gamepadPoller) { gamepadPoller.stop(); }
   petDragController.stop();
@@ -378,6 +440,7 @@ function stopLoop() {
     activeCycleController = null;
   }
   cycleRunning = false;
+  clickObserveController.reset();
   if (idleDetector) { idleDetector.stop(); idleDetector = null; }
   if (screenshotTimer) {
     clearInterval(screenshotTimer._statsTimer);
@@ -407,10 +470,10 @@ function getPetDisplayId() {
   }
 }
 
-async function runCycle(generation = cycleGeneration) {
+async function runCycle(generation = cycleGeneration, options = {}) {
   if (cycleRunning) return;
   if (generation !== cycleGeneration) return;
-  if (idleDetector && idleDetector.isIdle) return;
+  if (!options.ignoreIdle && idleDetector && idleDetector.isIdle) return;
 
   cycleRunning = true;
   const controller = new AbortController();
@@ -430,12 +493,18 @@ async function runCycle(generation = cycleGeneration) {
       controlWindow.webContents.send('main:new-response', {
         role: 'assistant',
         content: reply,
+        scene: scene || null,
         timestamp: Date.now(),
       });
     }
 
     if (petWindow && !petWindow.isDestroyed()) {
       petWindow.webContents.send('pet:show-speech', reply);
+    }
+
+    // 点击主动触发的对话完成后，从这次对话重新计算下一轮定时截图间隔
+    if (options.resetTimerOnComplete && generation === cycleGeneration && screenshotTimer !== null) {
+      applyScreenshotInterval();
     }
   } catch (err) {
     if (generation !== cycleGeneration || controller.signal.aborted) return;

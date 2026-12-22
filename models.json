@@ -1,0 +1,285 @@
+{
+  "schemaVersion": 1,
+  "version": "2026.12.16",
+  "updatedAt": "2026-12-16",
+  "providers": {
+    "moonshot": {
+      "endpoint": "https://api.moonshot.cn/v1/chat/completions",
+      "models": [
+        {
+          "name": "Kimi K3.1 Pro",
+          "id": "kimi-k3.1-pro",
+          "inputPrice": "13.00 元/M tokens",
+          "outputPrice": "68.00 元/M tokens",
+          "note": "最新旗舰 · 1M 上下文 · 原生视觉理解（缓存命中 1.30 元/M）",
+          "cheap": true,
+          "thinking": "none"
+        },
+        {
+          "name": "Kimi K3",
+          "id": "kimi-k3",
+          "inputPrice": "20.00 元/M tokens",
+          "outputPrice": "100.00 元/M tokens",
+          "note": "开源旗舰 · 1M 上下文 · 原生支持图片/视频输入",
+          "cheap": false,
+          "thinking": "none"
+        },
+        {
+          "name": "Kimi K3.1 Pro 高速版",
+          "id": "kimi-k3.1-pro-highspeed",
+          "inputPrice": "26.00 元/M tokens",
+          "outputPrice": "136.00 元/M tokens",
+          "note": "K3.1 Pro 高速推理版 · 1M 上下文 · 原生视觉理解",
+          "cheap": false,
+          "thinking": "none"
+        }
+      ]
+    },
+    "volcano": {
+      "endpoint": "https://ark.cn-beijing.volces.com/api/v3/chat/completions",
+      "models": [
+        {
+          "name": "豆包 Seed 2.0 Mini",
+          "id": "doubao-seed-2-0-mini-260428",
+          "inputPrice": "0.20 元/M tokens（≤32K）",
+          "outputPrice": "2.00 元/M tokens（≤32K）",
+          "note": "超轻量全模态 LTS · 256K 上下文 · 32K~128K 按 0.40 / 4.00 计",
+          "cheap": true,
+          "thinking": "disabled"
+        },
+        {
+          "name": "豆包 Seed 2.1 Lite",
+          "id": "doubao-seed-2-1-lite-260915",
+          "inputPrice": "0.80 元/M tokens",
+          "outputPrice": "2.70 元/M tokens",
+          "note": "轻量全模态理解 · 1M 上下文（缓存命中 0.16 元/M）",
+          "cheap": false,
+          "thinking": "disabled"
+        },
+        {
+          "name": "豆包 Seed 2.2 Turbo",
+          "id": "doubao-seed-2-2-turbo-261215",
+          "inputPrice": "3.00 元/M tokens",
+          "outputPrice": "15.00 元/M tokens",
+          "note": "最新高速全模态 · 低延迟（缓存命中 0.15 元/M）",
+          "cheap": false,
+          "thinking": "disabled"
+        },
+        {
+          "name": "豆包 Seed 2.1 Pro",
+          "id": "doubao-seed-2-1-pro-260915",
+          "inputPrice": "6.00 元/M tokens",
+          "outputPrice": "30.00 元/M tokens",
+          "note": "旗舰全模态理解 · 1M 上下文（缓存命中 1.20 元/M）",
+          "cheap": false,
+          "thinking": "disabled"
+        }
+      ]
+    },
+    "alibaba": {
+      "endpoint": "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions",
+      "models": [
+        {
+          "name": "Qwen3-VL-Flash",
+          "id": "qwen3-vl-flash",
+          "inputPrice": "0.15 元/M tokens（≤32K）",
+          "outputPrice": "1.50 元/M tokens（≤32K）",
+          "note": "最省的视觉专项模型 · 32K 以上按 0.30 / 3.00 计",
+          "cheap": true,
+          "thinking": "none"
+        },
+        {
+          "name": "Qwen3.7-Flash",
+          "id": "qwen3.7-flash",
+          "inputPrice": "0.24 元/M tokens（≤32K）",
+          "outputPrice": "0.96 元/M tokens（≤32K）",
+          "note": "高性价比原生多模态 · 1M 上下文 · 32K~256K 按 0.72 / 2.88 计",
+          "cheap": false,
+          "thinking": "enable_thinking_false"
+        },
+        {
+          "name": "Qwen3.8-Flash",
+          "id": "qwen3.8-flash",
+          "inputPrice": "0.80 元/M tokens",
+          "outputPrice": "2.70 元/M tokens",
+          "note": "新一代高速原生多模态 MoE · 1M 上下文",
+          "cheap": false,
+          "thinking": "enable_thinking_false"
+        },
+        {
+          "name": "Qwen3-VL-Plus",
+          "id": "qwen3-vl-plus",
+          "inputPrice": "1.00 元/M tokens（≤32K）",
+          "outputPrice": "10.00 元/M tokens（≤32K）",
+          "note": "视觉专项主力 · 32K~128K 按 1.50 / 15.00 计",
+          "cheap": false,
+          "thinking": "none"
+        },
+        {
+          "name": "Qwen3.8-Plus",
+          "id": "qwen3.8-plus",
+          "inputPrice": "3.20 元/M tokens",
+          "outputPrice": "9.60 元/M tokens",
+          "note": "均衡主力原生多模态 · 1M 上下文",
+          "cheap": false,
+          "thinking": "enable_thinking_false"
+        },
+        {
+          "name": "Qwen3.8-Max",
+          "id": "qwen3.8-max",
+          "inputPrice": "12.00 元/M tokens",
+          "outputPrice": "36.00 元/M tokens",
+          "note": "旗舰 2.4T 原生多模态 · 1M 上下文",
+          "cheap": false,
+          "thinking": "enable_thinking_false"
+        }
+      ]
+    },
+    "zhipu": {
+      "endpoint": "https://open.bigmodel.cn/api/paas/v4/chat/completions",
+      "models": [
+        {
+          "name": "GLM-5.3-Flash",
+          "id": "glm-5.3-flash",
+          "inputPrice": "0.80 元/M tokens",
+          "outputPrice": "2.80 元/M tokens",
+          "note": "高性价比原生多模态 · 1M 上下文（缓存命中 0.23 元/M）",
+          "cheap": true,
+          "thinking": "none"
+        },
+        {
+          "name": "GLM-4.6V",
+          "id": "glm-4.6v",
+          "inputPrice": "1.00 元/M tokens",
+          "outputPrice": "3.00 元/M tokens",
+          "note": "均衡视觉理解模型 · 128K 上下文",
+          "cheap": false,
+          "thinking": "disabled"
+        },
+        {
+          "name": "GLM-5.3-FlashX",
+          "id": "glm-5.3-flashx",
+          "inputPrice": "2.00 元/M tokens",
+          "outputPrice": "7.00 元/M tokens",
+          "note": "高速原生多模态 · 1M 上下文（缓存命中 0.57 元/M）",
+          "cheap": false,
+          "thinking": "none"
+        },
+        {
+          "name": "GLM-5.4",
+          "id": "glm-5.4",
+          "inputPrice": "8.00 元/M tokens",
+          "outputPrice": "28.00 元/M tokens",
+          "note": "新一代旗舰原生多模态 · 1M 上下文（缓存命中 2.00 元/M）",
+          "cheap": false,
+          "thinking": "none"
+        },
+        {
+          "name": "GLM-4.6V-Flash",
+          "id": "glm-4.6v-flash",
+          "inputPrice": "免费",
+          "outputPrice": "免费",
+          "note": "免费轻量视觉模型 · 128K 上下文",
+          "cheap": false,
+          "thinking": "disabled"
+        }
+      ]
+    },
+    "siliconflow": {
+      "endpoint": "https://api.siliconflow.cn/v1/chat/completions",
+      "models": [
+        {
+          "name": "GLM-5.3-Flash",
+          "id": "zai-org/GLM-5.3-Flash",
+          "inputPrice": "0.15 美元/M tokens（约 0.80 元）",
+          "outputPrice": "0.50 美元/M tokens（约 2.80 元）",
+          "note": "智谱原生多模态 MoE · 1M 上下文 · 国内站以人民币挂牌为准",
+          "cheap": true,
+          "thinking": "enable_thinking_false"
+        },
+        {
+          "name": "Qwen3-VL-8B Instruct",
+          "id": "Qwen/Qwen3-VL-8B-Instruct",
+          "inputPrice": "0.18 美元/M tokens",
+          "outputPrice": "0.68 美元/M tokens",
+          "note": "轻量视觉理解 · 国内站按官网人民币实时挂牌结算",
+          "cheap": false,
+          "thinking": "enable_thinking_false"
+        },
+        {
+          "name": "Qwen3-VL-32B Instruct",
+          "id": "Qwen/Qwen3-VL-32B-Instruct",
+          "inputPrice": "0.20 美元/M tokens",
+          "outputPrice": "0.60 美元/M tokens",
+          "note": "均衡视觉理解 · 32B Dense · 国内站按官网人民币实时挂牌结算",
+          "cheap": false,
+          "thinking": "enable_thinking_false"
+        },
+        {
+          "name": "Qwen3-VL-30B-A3B Instruct",
+          "id": "Qwen/Qwen3-VL-30B-A3B-Instruct",
+          "inputPrice": "0.29 美元/M tokens",
+          "outputPrice": "1.00 美元/M tokens",
+          "note": "高效 MoE 视觉模型（3B 激活）· 国内站按官网人民币实时挂牌结算",
+          "cheap": false,
+          "thinking": "enable_thinking_false"
+        },
+        {
+          "name": "Qwen3-VL-235B Instruct",
+          "id": "Qwen/Qwen3-VL-235B-A22B-Instruct",
+          "inputPrice": "2.50 元/M tokens（$0.30）",
+          "outputPrice": "10.00 元/M tokens（$1.50）",
+          "note": "旗舰 235B MoE 视觉理解 · 硅基流动托管",
+          "cheap": false,
+          "thinking": "enable_thinking_false"
+        },
+        {
+          "name": "PaddleOCR-VL 1.5",
+          "id": "PaddlePaddle/PaddleOCR-VL-1.5",
+          "inputPrice": "免费",
+          "outputPrice": "免费",
+          "note": "OCR 与文档解析专用，不适合看屏幕闲聊",
+          "cheap": false,
+          "thinking": "enable_thinking_false"
+        }
+      ]
+    },
+    "deepseek": {
+      "endpoint": "https://api.deepseek.com/v1/chat/completions",
+      "models": [
+        {
+          "name": "DeepSeek V4.1 Flash",
+          "id": "deepseek-flash",
+          "inputPrice": "1.00 元/M tokens（空闲）",
+          "outputPrice": "4.00 元/M tokens（空闲）",
+          "note": "1M 上下文 · 支持图片输入；高峰时段 2.00 / 8.00 元（国际站 $0.15 / $0.60 起）",
+          "cheap": true,
+          "thinking": "disabled"
+        }
+      ]
+    },
+    "mimo": {
+      "endpoint": "https://api.xiaomimimo.com/v1/chat/completions",
+      "models": [
+        {
+          "name": "MiMo-V2.6-Flash",
+          "id": "mimo-v2.6-flash",
+          "inputPrice": "1.00 元/M tokens",
+          "outputPrice": "2.00 元/M tokens",
+          "note": "轻量全模态 · 1M 上下文（Token Plan 订阅 Key 请将接口改为 token-plan-cn.xiaomimimo.com）",
+          "cheap": true,
+          "thinking": "disabled"
+        },
+        {
+          "name": "MiMo-V2.6-Pro",
+          "id": "mimo-v2.6-pro",
+          "inputPrice": "3.00 元/M tokens",
+          "outputPrice": "6.00 元/M tokens",
+          "note": "旗舰全模态 · 1M 上下文（缓存命中 0.025 元/M；支持 Token Plan 订阅）",
+          "cheap": false,
+          "thinking": "disabled"
+        }
+      ]
+    }
+  }
+}

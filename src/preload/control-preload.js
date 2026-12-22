@@ -2,6 +2,8 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 const ALLOWED_INVOKE_CHANNELS = new Set([
   'control:get-config',
+  'control:get-models',
+  'control:refresh-models',
   'control:save-config',
   'control:start',
   'control:stop',
@@ -22,6 +24,17 @@ const ALLOWED_INVOKE_CHANNELS = new Set([
   'life-tags:get-all',
 ]);
 
+const ALLOWED_ON_CHANNELS = new Set([
+  'main:stats-update',
+  'main:status-change',
+  'main:new-response',
+  'main:error',
+  'main:models-updated',
+  'main:position-sync',
+  'main:config-sync',
+  'main:show-notice',
+]);
+
 contextBridge.exposeInMainWorld('daimeowAPI', {
   invoke: (channel, ...args) => {
     if (typeof channel !== 'string' || !ALLOWED_INVOKE_CHANNELS.has(channel)) {
@@ -30,6 +43,9 @@ contextBridge.exposeInMainWorld('daimeowAPI', {
     return ipcRenderer.invoke(channel, ...args);
   },
   on: (channel, callback) => {
+    if (typeof channel !== 'string' || !ALLOWED_ON_CHANNELS.has(channel)) {
+      throw new Error('Blocked IPC listen channel: ' + String(channel));
+    }
     const listener = (event, ...args) => callback(...args);
     ipcRenderer.on(channel, listener);
     return () => ipcRenderer.removeListener(channel, listener);

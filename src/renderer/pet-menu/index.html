@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>呆喵菜单</title>
+  <style>
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: transparent;
+      user-select: none;
+      font-family: "Microsoft YaHei", "Segoe UI", sans-serif;
+    }
+
+    #menu-wrap {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+    }
+
+    #menu {
+      box-sizing: border-box;
+      position: absolute;
+      left: 18px;
+      top: 12px;
+      width: 194px;
+      max-height: 620px;
+      overflow-y: auto;
+      overflow-x: hidden;
+      padding: 6px;
+      border: 1px solid rgba(15, 23, 42, 0.14);
+      border-radius: 12px;
+      background: #ffffff;
+      box-shadow: 0 8px 20px rgba(15, 23, 42, 0.18);
+      color: #0f172a;
+      font-size: 12px;
+    }
+
+    #menu::-webkit-scrollbar {
+      width: 4px;
+    }
+
+    #menu::-webkit-scrollbar-thumb {
+      background: rgba(15, 23, 42, 0.18);
+      border-radius: 4px;
+    }
+
+    #menu .dm-menu-row {
+      display: flex;
+      align-items: center;
+      width: 100%;
+      min-height: 34px;
+      padding: 6px 8px;
+      border: 0;
+      border-radius: 7px;
+      background: transparent;
+      color: inherit;
+      font: inherit;
+      font-size: 12px;
+      text-align: left;
+      cursor: pointer;
+    }
+
+    #menu .dm-menu-row:hover {
+      background: #eef2f7;
+    }
+
+    #menu .dm-menu-row:focus-visible {
+      outline: 1px solid #93c5fd;
+    }
+
+    #menu .dm-menu-check {
+      flex: 0 0 16px;
+      width: 16px;
+      text-align: center;
+      font-size: 11px;
+      line-height: 1;
+      color: #3b82f6;
+    }
+
+    #menu .dm-menu-caret {
+      margin-left: auto;
+      padding-left: 8px;
+      font-size: 10px;
+      line-height: 1;
+      opacity: 0.65;
+    }
+
+    #menu .dm-menu-actions {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 4px;
+      padding: 0 4px 7px;
+    }
+
+    #menu .dm-menu-action {
+      min-width: 0;
+      padding: 6px 3px;
+      border: 0;
+      border-radius: 7px;
+      background: #f8fafc;
+      color: #334155;
+      font: inherit;
+      font-size: 11px;
+      cursor: pointer;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    #menu .dm-menu-action:hover {
+      background: #eef2f7;
+      color: #0f172a;
+    }
+
+    #menu .dm-menu-adjust {
+      padding: 2px 8px 8px;
+    }
+
+    #menu .dm-menu-sub-label {
+      padding: 6px 0 4px;
+      color: #64748b;
+      font-size: 11px;
+      font-weight: 600;
+    }
+
+    #menu .dm-scale-options {
+      display: flex;
+      gap: 4px;
+    }
+
+    #menu .dm-scale-option {
+      flex: 1;
+      padding: 5px 2px;
+      border: 1px solid rgba(127, 127, 127, 0.3);
+      border-radius: 7px;
+      background: #f8fafc;
+      color: #334155;
+      font: inherit;
+      font-size: 11px;
+      cursor: pointer;
+    }
+
+    #menu .dm-scale-option[aria-checked="true"] {
+      background: #3b82f6;
+      border-color: #3b82f6;
+      color: #ffffff;
+    }
+
+    #menu .dm-separator {
+      height: 1px;
+      margin: 4px 5px;
+      background: rgba(15, 23, 42, 0.12);
+    }
+  </style>
+</head>
+<body>
+  <div id="menu-wrap">
+    <div id="menu" role="menu"></div>
+  </div>
+  <script src="app.js"></script>
+</body>
+</html>

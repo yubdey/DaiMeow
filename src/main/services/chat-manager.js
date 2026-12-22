@@ -10,9 +10,10 @@ class ChatManager {
 
   /**
    * @param {object} msg 消息
-   * @param {{ hideText?: boolean }} [options]
+   * @param {{ hideText?: boolean, scene?: 'work'|'fun'|'other'|null }} [options]
    *   hideText：这条消息的正文只给模型看，不在「记录」里显示（截图提问就是这种）。
-   *   用不可枚举属性做标记，所以既不会混进请求体，也不会被 {...msg} 复制出去。
+   *   scene：本轮回复识别出的屏幕场景，供「记录」面板展示分类标签。
+   *   均用不可枚举属性做标记，所以既不会混进请求体，也不会被 {...msg} 复制出去。
    */
   addMessage(msg, options = {}) {
     const entry = {
@@ -21,6 +22,9 @@ class ChatManager {
     };
     if (options.hideText) {
       Object.defineProperty(entry, 'hideText', { value: true, enumerable: false });
+    }
+    if (options.scene === 'work' || options.scene === 'fun' || options.scene === 'other') {
+      Object.defineProperty(entry, 'scene', { value: options.scene, enumerable: false });
     }
     this.messages.push(entry);
     if (this.messages.length > MAX_MESSAGES) {
@@ -56,6 +60,7 @@ class ChatManager {
             ? m.content
             : this.extractTextContent(m.content)),
         image: this.extractImageContent(m),
+        scene: m.scene || null,
         timestamp: m.timestamp,
       }));
   }

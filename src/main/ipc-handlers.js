@@ -15,6 +15,16 @@ function registerIpcHandlers(ctx) {
     return getConfig();
   });
 
+  // 视觉模型目录：读取本地有效清单 & 手动触发远程刷新
+  ipcMain.handle('control:get-models', async () => {
+    return ctx.getModelCatalog().getSnapshot();
+  });
+
+  ipcMain.handle('control:refresh-models', async () => {
+    // 手动刷新由调用方通过返回值直接更新表单，不再额外推一遍 main:models-updated 避免重复渲染
+    return ctx.getModelCatalog().refresh();
+  });
+
   ipcMain.handle('control:save-config', async (event, partial) => {
     saveConfig(partial);
     // 运行中改「截图间隔」要立刻生效：间隔是启动时读进定时器的，不重排就得停了再启动。
@@ -44,7 +54,6 @@ function registerIpcHandlers(ctx) {
     petWindow.setIgnoreMouseEvents(config.mousePassthrough ?? false);
     petWindow.setOpacity(config.petOpacity ?? 1.0);
     petWindow.show();
-    petWindow.webContents.send('pet:passthrough-changed', config.mousePassthrough ?? false);
     petWindow.webContents.send('pet:fixed-changed', config.fixedPosition ?? false);
     petWindow.webContents.send('pet:max-fps', config.maxFps ?? 45);
     // 重启时确保鼠标/手柄轮询恢复（stopLoop 已将其停止）
@@ -56,6 +65,8 @@ function registerIpcHandlers(ctx) {
   ipcMain.handle('control:stop', async () => {
     ctx.stopLoop();
     ctx.stopPollers(); // 隐藏窗口后停掉视线追踪，避免空转
+    ctx.getPetDrag().stop();
+    petContextMenu.hide();
     const petWindow = ctx.getPetWindow();
     if (petWindow && !petWindow.isDestroyed()) petWindow.hide();
     return true;
@@ -76,9 +87,8 @@ function registerIpcHandlers(ctx) {
     const petWindow = ctx.getPetWindow();
     if (petWindow && !petWindow.isDestroyed()) {
       const config = getConfig();
-      // 重新下发一次穿透/固定状态：pet 页面可能晚于 control:start 完成加载，
-      // 避免渲染层持有默认值导致拖动区域与配置不一致。
-      petWindow.webContents.send('pet:passthrough-changed', config.mousePassthrough ?? false);
+      // 重新下发一次固定/帧率状态：pet 页面可能晚于 control:start 完成加载，
+      // 避免渲染层持有默认值导致拖动行为或帧率与配置不一致。
       petWindow.webContents.send('pet:fixed-changed', config.fixedPosition ?? false);
       petWindow.webContents.send('pet:max-fps', config.maxFps ?? 45);
       // 页面按"隐藏"初始化，这里同步一次真实可见性
@@ -96,7 +106,7 @@ function registerIpcHandlers(ctx) {
   // 渲染层用 Chromium 自带的 Gamepad API 报告"有没有插手柄"：
   // 只有探到真手柄，才让主进程去起 XInput 轮询（常驻 PowerShell）。
   ipcMain.on('pet:gamepad-presence', (event, hasGamepad) => {
-    if (hasGamepad === true) ctx.startGamepadPoller();
+    if (hasGamepad === true && ctx.isLoopRunning()) ctx.startGamepadPoller();
   });
 
   // 窗口拖动（页面里 pointerdown / pointerup 时调用）
@@ -170,6 +180,7 @@ function registerIpcHandlers(ctx) {
   // 固定位置开关（「调整」面板与桌宠右键菜单共用）
   const setFixedPosition = (enabled) => {
     saveConfig({ fixedPosition: enabled });
+    if (enabled) ctx.getPetDrag().stop();
     const petWindow = ctx.getPetWindow();
     if (petWindow && !petWindow.isDestroyed()) {
       petWindow.webContents.send('pet:fixed-changed', enabled);
@@ -181,10 +192,10 @@ function registerIpcHandlers(ctx) {
   // 鼠标穿透开关（共用）
   const setPassthrough = (enabled) => {
     saveConfig({ mousePassthrough: enabled });
+    if (enabled) ctx.getPetDrag().stop();
     const petWindow = ctx.getPetWindow();
     if (petWindow && !petWindow.isDestroyed()) {
       petWindow.setIgnoreMouseEvents(enabled);
-      petWindow.webContents.send('pet:passthrough-changed', enabled);
     }
     return true;
   };
@@ -245,6 +256,16 @@ function registerIpcHandlers(ctx) {
   // 桌宠右键菜单
   const petContextMenu = createPetContextMenu({
     getState: () => getConfig(),
+    isPetVisible: () => {
+      const petWindow = ctx.getPetWindow();
+      return !!petWindow && !petWindow.isDestroyed() && petWindow.isVisible();
+    },
+    playAction: (action) => {
+      const petWindow = ctx.getPetWindow();
+      if (petWindow && !petWindow.isDestroyed()) {
+        petWindow.webContents.send('pet:play-action', action);
+      }
+    },
     setScale: (scale) => {
       const config = getConfig();
       // 换尺寸时保持当前相对位置，效果跟拖「调整」面板的滑块一致
@@ -271,6 +292,11 @@ function registerIpcHandlers(ctx) {
       resetPetDefaults();
       pushConfigToControl();
     },
+    openControlWindow: () => {
+      if (typeof ctx.showControlWindow === 'function') {
+        ctx.showControlWindow();
+      }
+    },
     quit: () => ctx.quitApp(),
   });
 
@@ -278,6 +304,13 @@ function registerIpcHandlers(ctx) {
     const petWindow = ctx.getPetWindow();
     if (!petWindow || petWindow.isDestroyed()) return;
     petContextMenu.popup(petWindow);
+  });
+
+  // 左键点击桌宠 → 立即识屏并生成一次答复（主进程内置 5s CD，并重置定时循环）
+  ipcMain.on('pet:click-observe', () => {
+    if (typeof ctx.triggerClickObserve === 'function') {
+      ctx.triggerClickObserve();
+    }
   });
 
   // 公告已读标记（渲染进程实际显示后调用）
@@ -291,6 +324,7 @@ function registerIpcHandlers(ctx) {
     return ctx.getLifeTagsManager().getAll();
   });
 
+  return { petContextMenu };
 }
 
 module.exports = { registerIpcHandlers };

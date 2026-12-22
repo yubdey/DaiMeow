@@ -1,7 +1,7 @@
 {
   "name": "daimeow",
   "productName": "DaiMeow",
-  "version": "1.6.0",
+  "version": "1.7.0",
   "description": "呆喵 - Monster Hunter Palico Desktop Pet",
   "main": "src/main/index.js",
   "author": "yubdey",
@@ -17,7 +17,7 @@
   "scripts": {
     "start": "electron .",
     "dev": "electron .",
-    "test": "node --no-warnings scripts/action-definitions.test.mjs && node --no-warnings scripts/action-controller.test.mjs",
+    "test": "node --no-warnings scripts/action-definitions.test.mjs && node --no-warnings scripts/action-controller.test.mjs && node --no-warnings scripts/pet-context-menu.test.mjs && node --no-warnings scripts/model-catalog.test.mjs && node --no-warnings scripts/api-client.test.mjs && node --no-warnings scripts/click-observe.test.mjs",
     "build:pet": "node -e \"require('fs').copyFileSync('node_modules/@hazart-pkg/live2d-core/live2dcubismcore.min.js','src/renderer/pet/live2dcubismcore.js')\" && npx esbuild src/renderer/pet/pet-app-esm.js --bundle --outfile=src/renderer/pet/pet-bundle.js --format=iife --platform=browser --external:electron && node scripts/patch-bundle.js",
     "prestart": "npm run build:pet",
     "predist": "npm run build:pet",
@@ -42,6 +42,7 @@
     },
     "files": [
       "src/**/*",
+      "models.json",
       "package.json",
       "!**/*.map"
     ],

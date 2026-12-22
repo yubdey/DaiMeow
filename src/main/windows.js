@@ -8,7 +8,7 @@ function createControlWindow() {
 
   const win = new BrowserWindow({
     width: (saved && saved.width) || 900,
-    height: (saved && saved.height) || 600,
+    height: (saved && saved.height) || 630,
     minWidth: 840,
     minHeight: 630,
     resizable: true,
@@ -23,8 +23,8 @@ function createControlWindow() {
     },
   });
 
-  // Save bounds on resize/move（300ms 防抖：拖窗口时会连续触发 resize/move，
-  // 每次保存都要重新加密 API Key 并写盘，防抖后一次拖动只落一次盘）
+  // Save bounds on resize（300ms 防抖：拖边框缩放时会连续触发 resize，
+  // 每次保存都要重新加密 API Key 并写盘，防抖后一次调整只落一次盘；只存宽高，不监听 move）
   const { save } = require('./services/config-store');
   let boundsTimer = null;
   const saveBounds = () => {
@@ -38,7 +38,6 @@ function createControlWindow() {
     boundsTimer = setTimeout(() => { boundsTimer = null; saveBounds(); }, 300);
   };
   win.on('resize', saveBoundsDebounced);
-  win.on('move', saveBoundsDebounced);
   // 关窗口时立刻落一次，别等防抖
   win.on('close', saveBounds);
   win.on('closed', () => { if (boundsTimer) { clearTimeout(boundsTimer); boundsTimer = null; } });
